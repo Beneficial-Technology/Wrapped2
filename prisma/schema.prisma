@@ -1,0 +1,50 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String       @id @default(cuid())
+  handle       String?
+  isDemo       Boolean      @default(false)
+  proofQHash   String?      @unique
+  proofAddress String?
+  verifiedAt   DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  connections  Connection[]
+  wraps        Wrap[]
+}
+
+model Connection {
+  id              String    @id @default(cuid())
+  userId          String
+  platform        String
+  mode            String
+  accessTokenEnc  String?
+  refreshTokenEnc String?
+  expiresAt       DateTime?
+  data            Json
+  updatedAt       DateTime  @updatedAt
+  createdAt       DateTime  @default(now())
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, platform])
+}
+
+model Wrap {
+  id         String   @id @default(cuid())
+  slug       String   @unique
+  userId     String
+  year       Int
+  data       Json
+  proofQHash String?
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
