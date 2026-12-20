@@ -313,14 +313,15 @@ export function StoryDeck({ snapshot: s, publicBase, onClose, inline = false, au
             <h2 className="font-display text-xl leading-snug">Thank you for tolerating another 2026 recap.</h2>
             <p className="text-base text-bone/70">Now go make your own. Every app is going to make one anyway.</p>
             <div className="flex flex-wrap gap-3">
-              {viewer && (
-                <Link href="/" onClick={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-acid px-5 text-sm font-semibold text-void">
-                  Make your own WRAPPED² →
+              {viewer ? (
+                <Link href="/" onClick={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} className="inline-flex min-h-12 flex-1 items-center justify-center rounded-full bg-acid px-5 text-sm font-semibold uppercase tracking-[0.08em] text-void">
+                  Make yours →
                 </Link>
+              ) : (
+                <button type="button" onClick={(e) => { e.stopPropagation(); setShareOpen(true); }} className="min-h-12 flex-1 rounded-full bg-acid px-5 text-sm font-semibold text-void">
+                  Share this marketing asset
+                </button>
               )}
-              <button type="button" onClick={(e) => { e.stopPropagation(); setShareOpen(true); }} className={viewer ? "min-h-12 flex-1 rounded-full border border-bone/25 px-5 text-sm" : "min-h-12 flex-1 rounded-full bg-acid px-5 text-sm font-semibold text-void"}>
-                {viewer ? "Share this wrap" : "Share this marketing asset"}
-              </button>
               <button type="button" onClick={(e) => { e.stopPropagation(); go(0); }} className="min-h-12 rounded-full border border-bone/25 px-5 text-sm">
                 Replay
               </button>
