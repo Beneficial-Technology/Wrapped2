@@ -35,7 +35,7 @@ export default async function Home() {
         <Hero
           signedIn={!!user}
           syncedCount={conns.length}
-          proofStatus={user?.proofQHash ? "verified" : user?.isDemo ? "demo" : "standby"}
+          proofStatus={user?.verifiedAt ? "verified" : user?.isDemo ? "demo" : "standby"}
         />
         <Premise />
         <Trajectory hours={snap.hoursByPlatform} />

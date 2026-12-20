@@ -39,7 +39,7 @@ Controls: tap the left or right side, swipe, hold to pause, arrow keys, space to
 - Prisma 7 + PostgreSQL (`@prisma/adapter-pg`), with a zero-config local JSON fallback
 - Zod validation on every API boundary
 - `next/og` posters at `/api/og?slug=…&ratio=story|square|wide`
-- Proofable hosted verify (`@proofable/sdk`, `intent=login`), checked server-side
+- Proofable sign-in (`@proofable/sdk` `ProofableSignIn`, OAuth + PKCE), exchanged server-side
 
 ## Getting started
 
@@ -49,7 +49,7 @@ cp .env.example .env.local     # every value is optional in dev
 npm run dev                    # http://localhost:3000
 ```
 
-With no env vars set, the app runs on the JSON store at `.data/wrapped2.json`. Demo mode, uploads, manual edits, wrap generation, share pages and OG images all work. OAuth buttons show "not configured" until you add keys. Proofable sign-in returns a clear error until `PROOFABLE_PROFILE_KEY` is set. In dev only, `PROOFABLE_DEV_BYPASS=1` skips the server check.
+With no env vars set, the app runs on the JSON store at `.data/wrapped2.json`. Demo mode, uploads, manual edits, wrap generation, share pages and OG images all work. OAuth buttons show "not configured" until you add keys. Proofable sign-in needs an https origin (see Auth below). In dev, `PROOFABLE_DEV_BYPASS=1` lets you sign in on plain localhost.
 
 ### PostgreSQL
 
@@ -63,25 +63,36 @@ When `DATABASE_URL` is set, Prisma is used automatically.
 
 ## Auth: Proofable
 
-1. `GET /api/auth/start` builds `getHostedCheckoutUrl({ intent: "login", returnUrl: /auth/callback })` and redirects.
-2. Proofable returns to `/auth/callback?qHash=…`. The page POSTs the parameters to `/api/auth/verify`.
-3. The server calls `GET https://api.proofable.me/api/v1/proofs/{qHash}` to resolve the subject account, then `GET /api/v1/proofs/check?address=…&includeQHashes=true` to confirm that account holds the proof. Both calls send `Authorization: Bearer $PROOFABLE_PROFILE_KEY`.
-4. On success the user is upserted, a signed httpOnly `w2_session` cookie is set, and the proof hash is attached to every Super Card the user generates. Any connections from a demo session carry over.
+Sign-in uses `ProofableSignIn` from `@proofable/sdk` (OAuth 2.0 authorization code with PKCE).
 
-The `npk_` key is read only in `src/lib/proofable.ts`, which imports `server-only`.
+1. `GET /api/auth/start` calls `start()`. The PKCE verifier and `state` are stored in a signed, httpOnly, 10-minute cookie, and the person is sent to `proofable.me/oauth/authorize`.
+2. Proofable returns to `/auth/callback?code=…&state=…`. The page POSTs those to `/api/auth/verify`.
+3. The server checks `state`, calls `finish()` to exchange the code at `proofable.me/api/v1/auth/mcp/token`, and calls `me()` to get the person's account and handle. Nothing in the callback URL is trusted on its own.
+4. `GET https://api.proofable.me/api/v1/proofs/check?address=…&includeQHashes=true` looks up the person's latest proof hash, using their token first and `PROOFABLE_PROFILE_KEY` as a fallback. That hash goes on every Super Card they generate.
+5. The user is upserted by account address, a signed httpOnly `w2_session` cookie is set, and any connections from a demo session carry over.
+
+**Local dev:** the OAuth callback must be `https`. Either run a tunnel (`ngrok http 3000`) and set `NEXT_PUBLIC_SITE_URL` to the tunnel URL, or set `PROOFABLE_DEV_BYPASS=1` to sign in as a local `dev-pilot` (ignored in production).
+
+> Hosted Verify with `intent=login` was the original plan. It returns a one-time `code`, but Proofable doesn't document a way to redeem it, and the other callback parameters are unsigned, so the app switched to the documented OAuth flow.
 
 ## Connectors
 
-| Platform | How | Notes |
-| --- | --- | --- |
-| Spotify | OAuth (`user-top-read user-read-recently-played`) | Spotify exposes no yearly total, so minutes are extrapolated from recent plays and marked *estimated* |
-| GitHub | OAuth (`read:user`) + GraphQL `contributionsCollection` | Full 2026 calendar, streak, top language |
-| Strava | OAuth (`activity:read_all`) | Up to 2,000 activities from 2026 |
-| Maps | Upload Google Maps Timeline JSON | Handles both the on-device `semanticSegments` format and legacy Takeout `timelineObjects` |
-| Letterboxd | Upload `diary.csv` / `watched.csv` | Runtime isn't exported, so ~115 min per film |
-| Reading | Upload a Goodreads export or Substack CSV | Detected automatically from the headers |
+No card is ever stuck: every platform offers its best live option, an export upload where the platform has one, **Enter manually**, and **Use demo values**. Each card with an export has a **How to get your export** guide (`src/lib/exports.ts`).
 
-Every platform has a **Demo / Manual Edit** drawer. OAuth tokens are encrypted with AES-256-GCM (`TOKEN_ENCRYPTION_KEY`) before storage. Re-sync decrypts them and refreshes if expired. OAuth redirect URI: `{NEXT_PUBLIC_SITE_URL}/api/connect/{platform}/callback`.
+| Platform | Live | Without OAuth keys |
+| --- | --- | --- |
+| Spotify | OAuth (`user-top-read user-read-recently-played`). Minutes are extrapolated and marked *estimated*. | Upload `StreamingHistory_music_*.json` (Account data) or `Streaming_History_Audio_*.json` (Extended history). Exact minutes, top artists and tracks. Genre isn't in the export. |
+| GitHub | OAuth (`read:user`) + GraphQL `contributionsCollection` | **Use public profile**: public contribution calendar, PRs and repos for any handle (GraphQL if `GITHUB_TOKEN` is set). **Verify with Proofable**: `ownership-social` + GitHub proves the handle is yours and adds a verified-owner badge. |
+| Strava | OAuth (`activity:read_all`) | Upload `activities.csv` from the bulk export (handles its duplicate Distance and Elapsed Time columns) |
+| Maps | none | Upload Timeline JSON: the on-device `semanticSegments` export, or legacy Takeout monthly files (several at once) |
+| Letterboxd | none | Upload `diary.csv` / `watched.csv`. Runtime isn't exported, so each film counts as about 115 min. |
+| Reading | none | Upload a Goodreads export or a Substack `posts.csv`, detected from the headers |
+
+**Exports are parsed in the browser.** Only the summary numbers are POSTed to `/api/connect/{platform}/upload`, so raw files never leave the device and large exports don't hit serverless body limits.
+
+OAuth tokens are encrypted with AES-256-GCM (`TOKEN_ENCRYPTION_KEY`) before storage. Re-sync decrypts them and refreshes if expired. OAuth redirect URI: `{NEXT_PUBLIC_SITE_URL}/api/connect/{platform}/callback`.
+
+GitHub owner verification needs `PROOFABLE_PROFILE_KEY` (to read the proof) and an https origin. The proof must belong to the signed-in Proofable account.
 
 ## Sharing
 
@@ -93,7 +104,7 @@ The share modal offers three ratios with live poster previews, an editable capti
 - No secrets in client code. Server modules import `server-only`, and only `NEXT_PUBLIC_SITE_URL` reaches the browser.
 - State-changing routes check the `Origin` header. Cookies are `httpOnly`, `SameSite=Lax`, and `Secure` in production.
 - OAuth uses a signed `state` cookie scoped to the callback path.
-- Uploads are capped at 25 MB and parsed in memory. Raw files are never stored.
+- Export files are parsed in the browser. Only summaries reach the server, validated with Zod.
 
 ## Quality gates
 

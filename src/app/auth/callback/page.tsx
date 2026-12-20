@@ -8,12 +8,11 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 export default async function CallbackPage({ searchParams }: { searchParams: SP }) {
   const sp = await searchParams;
-  const params = {
-    qHash: one(sp.qHash) ?? one(sp.qhash),
-    proofId: one(sp.proofId) ?? one(sp.proof_id),
-    session: one(sp.session) ?? one(sp.sessionId),
-    address: one(sp.address) ?? one(sp.walletAddress),
-  };
-  const error = one(sp.error);
-  return <Verifier params={params} upstreamError={error ?? null} />;
+  return (
+    <Verifier
+      params={{ code: one(sp.code), state: one(sp.state), iss: one(sp.iss) }}
+      upstreamError={one(sp.error) ?? null}
+      errorDescription={one(sp.error_description) ?? null}
+    />
+  );
 }

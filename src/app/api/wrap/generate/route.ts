@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
       slug,
       displayName: name,
       platforms,
-      proof: { verified: !!user.proofQHash && !user.isDemo, qHash: user.proofQHash },
+      proof: { verified: !!user.verifiedAt && !user.isDemo, qHash: user.proofQHash },
       isDemo: user.isDemo || conns.every((c) => c.mode === "demo"),
     });
     await store.createWrap({ slug, userId: user.id, year: WRAP_YEAR, data: snapshot });

@@ -51,13 +51,14 @@ export default async function ConnectPage({ searchParams }: { searchParams: SP }
         <Dashboard
           name={displayNameFor(user)}
           isDemo={user.isDemo}
-          verified={!!user.proofQHash}
+          verified={!!user.verifiedAt}
           qHash={user.proofQHash}
           initial={summaries}
           latestSlug={latest?.slug ?? null}
           oauthReady={{ spotify: !!oauthCreds("spotify"), github: !!oauthCreds("github"), strava: !!oauthCreds("strava") }}
-          flash={{ connected: one("connected") ?? null, error: one("error") ?? null, platform: one("platform") ?? null, verified: one("verified") === "1" }}
+          flash={{ connected: one("connected") ?? null, error: one("error") ?? null, platform: one("platform") ?? null, verified: one("verified") === "1", owner: one("owner") === "1", detail: one("detail")?.slice(0, 200) ?? null }}
           storeKind={storeKind}
+          isDev={process.env.NODE_ENV !== "production"}
         />
       </main>
       <SiteFooter />

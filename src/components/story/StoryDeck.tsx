@@ -41,7 +41,7 @@ function Waveform({ color }: { color: string }) {
         <span
           key={i}
           className="wave-bar block flex-1 rounded-full"
-          style={{ background: color, height: `${30 + 70 * Math.abs(Math.sin(i * 0.7))}%`, animationDelay: `${(i % 9) * -0.12}s`, opacity: 0.5 + 0.5 * Math.abs(Math.cos(i * 0.3)) }}
+          style={{ background: color, height: `${Math.round(30 + 70 * Math.abs(Math.sin(i * 0.7)))}%`, animationDelay: `${(i % 9) * -0.12}s`, opacity: Math.round((0.5 + 0.5 * Math.abs(Math.cos(i * 0.3))) * 100) / 100 }}
         />
       ))}
     </div>

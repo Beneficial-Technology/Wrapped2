@@ -105,10 +105,11 @@ export function Hero({ signedIn, syncedCount, proofStatus }: HeroProps) {
         }
         const ctx = canvas.getContext("2d");
         if (ctx) {
+          if (canvas.style.backgroundColor !== "transparent") canvas.style.backgroundColor = "transparent";
           const w = f.vw;
           const h = f.vh;
           ctx.clearRect(0, 0, w, h);
-          ctx.fillStyle = `rgba(10,10,10,${0.92 * (1 - clear)})`;
+          ctx.fillStyle = `rgba(10,10,10,${0.5 * (1 - clear)})`;
           ctx.fillRect(0, 0, w, h);
           const spread = clear * Math.max(w, h) * 0.6;
           const t = f.time;
@@ -145,18 +146,18 @@ export function Hero({ signedIn, syncedCount, proofStatus }: HeroProps) {
       gridRef.current.style.opacity = String(range(p, 0.04, 0.3) * (1 - range(p, 0.85, 1) * 0.5));
     }
     if (titleRef.current) {
-      const enter = easeOutCubic(range(p, 0.06, 0.42));
+      const enter = easeOutCubic(range(p, 0, 0.34));
       const exit = range(p, 0.78, 1);
-      titleRef.current.style.opacity = String(enter * (1 - exit * 0.6));
-      titleRef.current.style.transform = `translate3d(0, ${lerp(6, 0, enter) - exit * 14}vh, 0) scale(${lerp(1.18, 1, enter)})`;
+      titleRef.current.style.opacity = String(lerp(0.85, 1, enter) * (1 - exit * 0.6));
+      titleRef.current.style.transform = `translate3d(0, ${lerp(4, 0, enter) - exit * 14}vh, 0) scale(1)`;
     }
-    const reveal = easeOutCubic(range(p, 0.4, 0.6));
+    const reveal = easeOutCubic(range(p, 0.24, 0.42));
     if (kickerRef.current) {
       kickerRef.current.style.opacity = String(reveal);
       kickerRef.current.style.transform = `translate3d(0, ${lerp(28, 0, reveal)}px, 0)`;
     }
     if (ctaRef.current) {
-      const r2 = easeOutCubic(range(p, 0.48, 0.66));
+      const r2 = easeOutCubic(range(p, 0.3, 0.48));
       ctaRef.current.style.opacity = String(r2);
       ctaRef.current.style.transform = `translate3d(0, ${lerp(32, 0, r2)}px, 0)`;
       ctaRef.current.style.pointerEvents = r2 > 0.5 ? "auto" : "none";
@@ -196,7 +197,7 @@ export function Hero({ signedIn, syncedCount, proofStatus }: HeroProps) {
         {/* L2 title + copy */}
         <div className="relative z-10 flex h-full flex-col items-center justify-center px-4 sm:px-8">
           <div ref={containerRef} className="w-full max-w-[1800px]">
-            <div ref={titleRef} className="will-change-transform">
+            <div ref={titleRef} className="will-change-transform motion-safe:opacity-85 motion-safe:[transform:translate3d(0,4vh,0)]">
               <h1 className="sr-only">WRAPPED² · The Meta-Wrapped</h1>
               <span
                 ref={textRef}
@@ -209,7 +210,7 @@ export function Hero({ signedIn, syncedCount, proofStatus }: HeroProps) {
             </div>
           </div>
 
-          <p ref={kickerRef} className="mt-6 max-w-2xl text-balance text-center text-lg leading-snug text-bone/85 sm:mt-10 sm:text-2xl">
+          <p ref={kickerRef} className="motion-safe:opacity-0 mt-6 max-w-2xl text-balance text-center text-lg leading-snug text-bone/85 sm:mt-10 sm:text-2xl">
             {COPY.kicker}
             <span className="mt-3 block font-mono text-xs uppercase tracking-[0.24em] text-bone/50">
               <a href={BRAND.bylineUrl} target="_blank" rel="noopener noreferrer" className="hover:text-acid">
@@ -218,7 +219,7 @@ export function Hero({ signedIn, syncedCount, proofStatus }: HeroProps) {
             </span>
           </p>
 
-          <div ref={ctaRef} className="mt-8 flex flex-col items-center gap-5 sm:mt-10">
+          <div ref={ctaRef} className="motion-safe:pointer-events-none motion-safe:opacity-0 mt-8 flex flex-col items-center gap-5 sm:mt-10">
             <div className="flex flex-col items-center gap-3 sm:flex-row">
               <PrimaryCta signedIn={signedIn} />
               <DemoButton />
@@ -260,12 +261,13 @@ export function Hero({ signedIn, syncedCount, proofStatus }: HeroProps) {
         </div>
 
         {/* L4 static veil */}
-        <canvas ref={canvasRef} aria-hidden className="pointer-events-none absolute inset-0 z-30 h-full w-full motion-reduce:hidden" />
+        <canvas ref={canvasRef} aria-hidden className="pointer-events-none absolute inset-0 z-30 h-full w-full bg-void/50 motion-reduce:hidden" />
         <div
           ref={cueRef}
-          className="pointer-events-none absolute bottom-[12svh] left-1/2 z-40 flex -translate-x-1/2 flex-col items-center gap-3 text-center motion-reduce:hidden"
+          className="pointer-events-none absolute bottom-[12svh] left-1/2 z-40 flex flex-col items-center gap-3 text-center motion-reduce:hidden"
+          style={{ transform: "translate3d(-50%, 0, 0)" }}
         >
-          <span className="font-mono text-[11px] uppercase tracking-[0.3em] text-bone">{COPY.scrollCue}</span>
+          <span className="whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.3em] text-bone">{COPY.scrollCue}</span>
           <span className="block h-10 w-px bg-gradient-to-b from-acid to-transparent" />
         </div>
       </div>

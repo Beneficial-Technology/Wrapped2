@@ -1,16 +1,17 @@
-import { NextResponse, type NextRequest } from "next/server";
-import { getHostedCheckoutUrl } from "@proofable/sdk";
-import { siteUrl } from "@/lib/env";
+import { NextResponse } from "next/server";
+import { isProd, siteUrl } from "@/lib/env";
+import { PKCE_COOKIE, startSignIn } from "@/lib/proofable";
 
-/** Sends the person to Proofable Hosted Verify in login mode. */
-export async function GET(req: NextRequest) {
-  const origin = siteUrl();
-  const url = getHostedCheckoutUrl({
-    intent: "login",
-    returnUrl: `${origin}/auth/callback`,
-    origin,
-    ...(process.env.PROOFABLE_VERIFY_URL ? { baseUrl: process.env.PROOFABLE_VERIFY_URL } : {}),
-  });
-  void req;
-  return NextResponse.redirect(url, { status: 302 });
+/** Sends the person to Proofable (OAuth + PKCE). The verifier and state wait in a signed httpOnly cookie. */
+export async function GET() {
+  try {
+    const started = await startSignIn();
+    if (!started.ok) return NextResponse.redirect(`${siteUrl()}/auth/callback?error=${started.error}`);
+    const res = NextResponse.redirect(started.url, { status: 302 });
+    res.cookies.set(PKCE_COOKIE, started.cookie, { httpOnly: true, secure: isProd, sameSite: "lax", path: "/", maxAge: 600 });
+    return res;
+  } catch (e) {
+    console.error("[proofable:start]", e);
+    return NextResponse.redirect(`${siteUrl()}/auth/callback?error=start_failed`);
+  }
 }

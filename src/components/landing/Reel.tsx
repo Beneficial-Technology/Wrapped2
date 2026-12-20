@@ -2,7 +2,15 @@
 
 import { useEffect, useRef } from "react";
 import { easeInOutCubic, lerp, pinProgress, prefersReducedMotion, range, useFrame, useSectionMetrics } from "@/lib/scroll";
+import { mulberry32 } from "@/lib/demo";
 import type { PlatformDataMap } from "@/lib/types";
+
+/** Round render-time math so server (Node) and browser output identical attributes. */
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const GRID_LEVELS = (() => {
+  const rand = mulberry32(7);
+  return Array.from({ length: 26 * 7 }, () => r2(rand()));
+})();
 
 interface Card {
   kicker: string;
@@ -36,8 +44,8 @@ function Art({ kind, color }: { kind: Card["art"]; color: string }) {
       return (
         <svg viewBox="0 0 300 160" className="h-full w-full">
           {Array.from({ length: 40 }, (_, i) => {
-            const h = 20 + 110 * Math.abs(Math.sin(i * 0.55) * Math.cos(i * 0.17));
-            return <rect key={i} x={i * 7.5 + 2} y={150 - h} width="4" height={h} rx="2" fill={color} opacity={0.35 + 0.65 * (h / 130)} />;
+            const h = r2(20 + 110 * Math.abs(Math.sin(i * 0.55) * Math.cos(i * 0.17)));
+            return <rect key={i} x={i * 7.5 + 2} y={150 - h} width="4" height={h} rx="2" fill={color} opacity={r2(0.35 + 0.65 * (h / 130))} />;
           })}
         </svg>
       );
@@ -45,8 +53,8 @@ function Art({ kind, color }: { kind: Card["art"]; color: string }) {
       return (
         <svg viewBox="0 0 300 160" className="h-full w-full">
           {Array.from({ length: 26 * 7 }, (_, i) => {
-            const v = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
-            return <rect key={i} x={(i / 7 | 0) * 11.4 + 2} y={(i % 7) * 11.4 + 40} width="9" height="9" rx="2" fill={color} opacity={v < 0.15 ? 0.06 : 0.15 + v * 0.85} />;
+            const v = GRID_LEVELS[i];
+            return <rect key={i} x={(i / 7 | 0) * 11.4 + 2} y={(i % 7) * 11.4 + 40} width="9" height="9" rx="2" fill={color} opacity={v < 0.15 ? 0.06 : r2(0.15 + v * 0.85)} />;
           })}
         </svg>
       );
@@ -84,7 +92,7 @@ function Art({ kind, color }: { kind: Card["art"]; color: string }) {
         <svg viewBox="0 0 300 160" className="h-full w-full">
           {["#B4FF00", "#00F0FF", "#FF3B6B", "#FFB703", "#9D4EDD", "#F5F5F0"].map((c, i) => {
             const a = (i / 6) * Math.PI * 2;
-            return <circle key={c} cx={150 + Math.cos(a) * 34} cy={80 + Math.sin(a) * 28} r="44" fill="none" stroke={c} strokeWidth="1.5" opacity="0.75" />;
+            return <circle key={c} cx={r2(150 + Math.cos(a) * 34)} cy={r2(80 + Math.sin(a) * 28)} r="44" fill="none" stroke={c} strokeWidth="1.5" opacity="0.75" />;
           })}
         </svg>
       );

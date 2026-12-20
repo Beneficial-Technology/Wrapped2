@@ -6,7 +6,7 @@ export const PLATFORMS = ["spotify", "github", "strava", "maps", "letterboxd", "
 export const PlatformId = z.enum(PLATFORMS);
 export type PlatformId = z.infer<typeof PlatformId>;
 
-export const ConnectionMode = z.enum(["oauth", "upload", "manual", "demo"]);
+export const ConnectionMode = z.enum(["oauth", "upload", "manual", "demo", "public"]);
 export type ConnectionMode = z.infer<typeof ConnectionMode>;
 
 const nonNeg = z.coerce.number().finite().min(0).max(1e9);
@@ -32,6 +32,11 @@ export const GithubData = z.object({
   longestStreak: nonNeg,
   /** 364 daily counts, oldest first. */
   calendar: z.array(z.number().min(0).max(1e5)).max(371).default([]),
+  /** Set when pulled from a public profile. */
+  login: z.string().trim().max(39).optional(),
+  /** True when the login was proven via Proofable ownership-social. */
+  ownerVerified: z.boolean().optional(),
+  proofQHash: z.string().max(256).optional(),
 });
 
 export const StravaData = z.object({
@@ -125,18 +130,34 @@ export interface WrapSnapshot {
 
 export const PLATFORM_META: Record<
   PlatformId,
-  { name: string; color: string; verb: string; kind: "oauth" | "upload"; accept?: string; uploadHint?: string }
+  { name: string; color: string; verb: string; kind: "oauth" | "upload"; accept?: string; uploadHint?: string; multiple?: boolean }
 > = {
-  spotify: { name: "Spotify", color: "#B4FF00", verb: "listened", kind: "oauth" },
+  spotify: {
+    name: "Spotify",
+    color: "#B4FF00",
+    verb: "listened",
+    kind: "oauth",
+    accept: ".json,application/json",
+    uploadHint: "StreamingHistory JSON files from “Download your data”",
+    multiple: true,
+  },
   github: { name: "GitHub", color: "#00F0FF", verb: "shipped", kind: "oauth" },
-  strava: { name: "Strava", color: "#FF3B6B", verb: "moved", kind: "oauth" },
+  strava: {
+    name: "Strava",
+    color: "#FF3B6B",
+    verb: "moved",
+    kind: "oauth",
+    accept: ".csv,text/csv",
+    uploadHint: "activities.csv from your Strava archive",
+  },
   maps: {
     name: "Maps",
     color: "#FFB703",
     verb: "travelled",
     kind: "upload",
     accept: ".json,application/json",
-    uploadHint: "Google Maps Timeline JSON (Takeout or on-device export)",
+    uploadHint: "Google Maps Timeline JSON (on-device export or Takeout)",
+    multiple: true,
   },
   letterboxd: {
     name: "Letterboxd",

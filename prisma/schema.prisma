@@ -12,7 +12,7 @@ model User {
   handle       String?
   isDemo       Boolean      @default(false)
   proofQHash   String?      @unique
-  proofAddress String?
+  proofAddress String?     @unique
   verifiedAt   DateTime?
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt

@@ -5,16 +5,26 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { COPY } from "@/lib/copy";
 
-type Params = { qHash?: string; proofId?: string; session?: string; address?: string };
+type Params = { code?: string; state?: string; iss?: string };
 
-const STEPS = ["Receiving proof from Proofable", "Checking it server-side", "Confirming you are you", "Issuing session"];
+const UPSTREAM: Record<string, string> = {
+  https_required: "Proofable sign-in needs an https callback. Set NEXT_PUBLIC_SITE_URL to an https origin (a tunnel works locally), or set PROOFABLE_DEV_BYPASS=1 for local testing.",
+  start_failed: "Could not reach Proofable to start sign-in. Try again in a moment.",
+  access_denied: "You cancelled the Proofable sign-in. A rare act of restraint.",
+};
 
-export function Verifier({ params, upstreamError }: { params: Params; upstreamError: string | null }) {
+const STEPS = ["Receiving code from Proofable", "Exchanging it server-side", "Confirming you are you", "Attaching your proof", "Issuing session"];
+
+export function Verifier({ params, upstreamError, errorDescription }: { params: Params; upstreamError: string | null; errorDescription: string | null }) {
   const router = useRouter();
   const started = useRef(false);
   const [step, setStep] = useState(0);
   const [error, setError] = useState<string | null>(
-    upstreamError ? "Proofable sent you back without a proof. Probably a cancelled verification." : !params.qHash && !params.proofId ? "No proof arrived. Sign in again to restart." : null,
+    upstreamError
+      ? UPSTREAM[upstreamError] ?? errorDescription ?? "Proofable sign-in did not complete."
+      : !params.code || !params.state
+        ? "No sign-in code arrived. Sign in again to restart."
+        : null,
   );
 
   useEffect(() => {
@@ -30,7 +40,7 @@ export function Verifier({ params, upstreamError }: { params: Params; upstreamEr
         setStep(STEPS.length - 1);
         window.setTimeout(() => router.replace("/connect?verified=1"), 600);
       } else {
-        setError(json.error ?? "Verification failed. The server and Proofable could not agree on who you are.");
+        setError(json.error ?? "Sign-in failed. The server and Proofable could not agree on who you are.");
       }
     })();
     return () => window.clearInterval(t);

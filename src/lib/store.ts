@@ -40,7 +40,7 @@ export interface WrapRecord {
 export interface Store {
   getUser(id: string): Promise<UserRecord | null>;
   createDemoUser(): Promise<UserRecord>;
-  upsertVerifiedUser(input: { qHash: string; address: string | null; handle: string | null }): Promise<UserRecord>;
+  upsertVerifiedUser(input: { address: string; qHash: string | null; handle: string | null }): Promise<UserRecord>;
   listConnections(userId: string): Promise<ConnectionRecord[]>;
   getConnection(userId: string, platform: PlatformId): Promise<ConnectionRecord | null>;
   upsertConnection(userId: string, c: Omit<ConnectionRecord, "updatedAt">): Promise<void>;
@@ -104,9 +104,9 @@ const jsonStore: Store = {
   upsertVerifiedUser: ({ qHash, address, handle }) =>
     serial(async () => {
       const db = await readDb();
-      let user = db.users.find((u) => (address && u.proofAddress === address) || u.proofQHash === qHash);
+      let user = db.users.find((u) => u.proofAddress === address);
       if (user) {
-        Object.assign(user, { proofQHash: qHash, proofAddress: address ?? user.proofAddress, handle: handle ?? user.handle, verifiedAt: now(), isDemo: false });
+        Object.assign(user, { proofQHash: qHash ?? user.proofQHash, proofAddress: address, handle: handle ?? user.handle, verifiedAt: now(), isDemo: false });
       } else {
         user = { id: randomUUID(), handle, isDemo: false, proofQHash: qHash, proofAddress: address, verifiedAt: now() };
         db.users.push(user);
@@ -192,10 +192,10 @@ const prismaStore: Store = {
   },
   async upsertVerifiedUser({ qHash, address, handle }) {
     const db = await prisma();
-    const existing = await db.user.findFirst({
-      where: { OR: [{ proofQHash: qHash }, ...(address ? [{ proofAddress: address }] : [])] },
-    });
-    const data = { proofQHash: qHash, proofAddress: address ?? existing?.proofAddress ?? null, handle: handle ?? existing?.handle ?? null, verifiedAt: new Date(), isDemo: false };
+    const existing = await db.user.findUnique({ where: { proofAddress: address } });
+    // A proof hash is unique per user; drop it from any stale owner before attaching.
+    if (qHash) await db.user.updateMany({ where: { proofQHash: qHash, NOT: { proofAddress: address } }, data: { proofQHash: null } });
+    const data = { proofQHash: qHash ?? existing?.proofQHash ?? null, proofAddress: address, handle: handle ?? existing?.handle ?? null, verifiedAt: new Date(), isDemo: false };
     const u = existing ? await db.user.update({ where: { id: existing.id }, data }) : await db.user.create({ data });
     return toUser(u);
   },

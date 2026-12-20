@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { COPY } from "@/lib/copy";
 import { DEMO_DATA } from "@/lib/demo";
+import { EXPORT_GUIDES, type ExportGuide } from "@/lib/exports";
+import { parseExport } from "@/lib/parsers";
 import { PLATFORM_META, PLATFORMS, type AnyPlatformData, type ConnectionSummary, type PlatformId } from "@/lib/types";
 
 type Field = { key: string; label: string; type: "number" | "text"; step?: string };
@@ -55,7 +57,11 @@ const FIELDS: Record<PlatformId, Field[]> = {
   ],
 };
 
-const MODE_LABEL = { oauth: "Live sync", upload: "Uploaded", manual: "Manually edited", demo: "Demo data" } as const;
+const primary = "min-h-11 rounded-full bg-bone px-4 text-sm font-semibold text-void transition-colors hover:bg-acid disabled:opacity-50";
+const secondary = "min-h-11 rounded-full border border-bone/20 px-4 text-sm transition-colors hover:border-bone/60 disabled:opacity-50";
+const tertiary = "min-h-11 rounded-full px-3 text-sm text-bone/50 transition-colors hover:text-bone disabled:opacity-50";
+
+const MODE_LABEL = { oauth: "Live sync", upload: "From export", manual: "Manually edited", demo: "Demo data", public: "Public profile" } as const;
 
 const ERRORS: Record<string, string> = {
   not_configured: "OAuth keys for this platform aren't configured on this server. Use the manual drawer instead.",
@@ -63,6 +69,10 @@ const ERRORS: Record<string, string> = {
   state: "The OAuth handshake expired or was tampered with. Try again.",
   sync_failed: "Connected, but pulling the data failed. Try re-syncing or edit manually.",
   unknown_platform: "Unknown platform.",
+  https_required: "Proofable verification needs the site on https. It works on wrapped2.quest, or locally through a tunnel.",
+  needs_proofable: "Sign in with Proofable first, so the GitHub proof can be tied to you.",
+  owner_cancelled: "Proofable verification was cancelled. GitHub remains unproven, like most claims online.",
+  owner_failed: "Proofable couldn't confirm the GitHub account.",
 };
 
 interface Props {
@@ -73,8 +83,9 @@ interface Props {
   initial: ConnectionSummary[];
   latestSlug: string | null;
   oauthReady: Record<"spotify" | "github" | "strava", boolean>;
-  flash: { connected: string | null; error: string | null; platform: string | null; verified: boolean };
+  flash: { connected: string | null; error: string | null; platform: string | null; verified: boolean; owner: boolean; detail: string | null };
   storeKind: string;
+  isDev: boolean;
 }
 
 async function api(url: string, init?: RequestInit) {
@@ -89,11 +100,13 @@ export function Dashboard(props: Props) {
   const [conns, setConns] = useState<Record<string, ConnectionSummary>>(() => Object.fromEntries(props.initial.map((c) => [c.platform, c])));
   const [open, setOpen] = useState<PlatformId | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [ghOpen, setGhOpen] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(() => {
     const f = props.flash;
     if (f.verified) return { kind: "ok", text: "Proofable verified. You are, officially, you." };
+    if (f.owner) return { kind: "ok", text: "GitHub ownership proven via Proofable. The squares are now notarised." };
     if (f.connected) return { kind: "ok", text: `${PLATFORM_META[f.connected as PlatformId]?.name ?? f.connected} connected. Telemetry confirmed.` };
-    if (f.error) return { kind: "err", text: ERRORS[f.error] ?? "Something went wrong." };
+    if (f.error) return { kind: "err", text: `${ERRORS[f.error] ?? "Something went wrong."}${f.detail ? ` (${f.detail})` : ""}` };
     return null;
   });
   const count = Object.keys(conns).length;
@@ -156,6 +169,15 @@ export function Dashboard(props: Props) {
         </div>
       )}
 
+      {props.isDev && (() => {
+        const missing = (Object.keys(props.oauthReady) as (keyof Props["oauthReady"])[]).filter((k) => !props.oauthReady[k]);
+        return missing.length ? (
+          <p className="mt-6 rounded-2xl border border-amber/30 bg-amber/5 px-5 py-3 font-mono text-[11px] leading-relaxed text-amber">
+            Dev only · OAuth off for {missing.map((k) => PLATFORM_META[k].name).join(", ")}. Add {missing.map((k) => `${k.toUpperCase()}_CLIENT_ID/SECRET`).join(", ")} to .env.local to enable live sync.
+          </p>
+        ) : null;
+      })()}
+
       <div className="mt-10 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {PLATFORMS.map((p) => {
           const meta = PLATFORM_META[p];
@@ -167,7 +189,13 @@ export function Dashboard(props: Props) {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="font-mono text-xs uppercase tracking-[0.2em]" style={{ color: meta.color }}>{meta.name}</p>
-                  <p className="mt-1 text-xs text-bone/50">{isOAuth ? "OAuth · read-only scopes" : meta.uploadHint}</p>
+                  <p className="mt-1 text-xs text-bone/50">
+                    {p === "github" && (c?.data as { login?: string } | undefined)?.login
+                      ? <>@{(c!.data as { login?: string }).login}{" "}{(c!.data as { ownerVerified?: boolean }).ownerVerified ? <span className="text-cyan">· Proofable-verified owner</span> : <span>· unverified</span>}</>
+                      : isOAuth
+                        ? ready ? "Live sync (OAuth, read-only)" : meta.accept ? "Export upload or manual entry" : "Public profile or manual entry"
+                        : meta.uploadHint}
+                  </p>
                 </div>
                 <span className={`shrink-0 rounded-full px-3 py-1 font-mono text-[10px] uppercase tracking-[0.15em] ${c ? "bg-acid/15 text-acid" : "bg-bone/5 text-bone/50"}`}>
                   {c ? MODE_LABEL[c.mode] : "Not linked"}
@@ -179,34 +207,75 @@ export function Dashboard(props: Props) {
               </div>
 
               <div className="mt-5 flex flex-wrap gap-2">
-                {isOAuth ? (
-                  c?.mode === "oauth" ? (
-                    <button type="button" disabled={busy === `sync-${p}`} onClick={() => run(`sync-${p}`, async () => { const r = await api(`/api/connect/${p}/sync`, { method: "POST" }); update(p, r.data, "oauth"); setNotice({ kind: "ok", text: `${meta.name} re-synced.` }); })} className="min-h-11 rounded-full border border-bone/20 px-4 text-sm hover:border-bone/60">
-                      {busy === `sync-${p}` ? "Syncing…" : "Re-sync"}
-                    </button>
-                  ) : ready ? (
-                    <a href={`/api/connect/${p}/start`} className="inline-flex min-h-11 items-center rounded-full bg-bone px-4 text-sm font-semibold text-void">Connect {meta.name}</a>
-                  ) : (
-                    <span className="inline-flex min-h-11 items-center rounded-full border border-dashed border-bone/20 px-4 text-xs text-bone/50">OAuth not configured</span>
-                  )
-                ) : (
-                  <UploadButton platform={p} accept={meta.accept ?? ""} busy={busy === `up-${p}`} onFile={(file) => run(`up-${p}`, async () => {
-                    const fd = new FormData();
-                    fd.append("file", file);
-                    const r = await api(`/api/connect/${p}/upload`, { method: "POST", body: fd });
-                    update(p, r.data, "upload");
-                    setNotice({ kind: "ok", text: `${meta.name} parsed. Telemetry confirmed.` });
-                  })} />
+                {isOAuth && c?.mode === "oauth" && (
+                  <button type="button" disabled={busy === `sync-${p}`} onClick={() => run(`sync-${p}`, async () => { const r = await api(`/api/connect/${p}/sync`, { method: "POST" }); update(p, r.data, "oauth"); setNotice({ kind: "ok", text: `${meta.name} re-synced.` }); })} className={primary}>
+                    {busy === `sync-${p}` ? "Syncing…" : "Re-sync"}
+                  </button>
                 )}
-                <button type="button" onClick={() => setOpen(open === p ? null : p)} aria-expanded={open === p} className="min-h-11 rounded-full border border-bone/20 px-4 text-sm hover:border-bone/60">
-                  Demo / Manual Edit
+                {isOAuth && ready && c?.mode !== "oauth" && (
+                  <a href={`/api/connect/${p}/start`} className={`${primary} inline-flex items-center`}>Connect {meta.name}</a>
+                )}
+                {p === "github" && (
+                  <>
+                    <button type="button" onClick={() => setGhOpen((v) => !v)} aria-expanded={ghOpen} className={ready ? secondary : primary}>
+                      Use public profile
+                    </button>
+                    {/* API route that redirects off-site to Proofable, so a full navigation is intended. */}
+                    {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+                    <a href="/api/connect/github/verify-owner/start" className={`${secondary} inline-flex items-center gap-2`}>
+                      <span className="h-1.5 w-1.5 rounded-full bg-cyan" />Verify with Proofable
+                    </a>
+                  </>
+                )}
+                {meta.accept && (
+                  <UploadButton
+                    platform={p}
+                    accept={meta.accept}
+                    multiple={!!meta.multiple}
+                    busy={busy === `up-${p}`}
+                    emphasis={!(isOAuth && ready)}
+                    onFiles={(files) => run(`up-${p}`, async () => {
+                      const data = await parseExport(p, files);
+                      const r = await api(`/api/connect/${p}/upload`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ data }) });
+                      update(p, r.data, "upload");
+                      setNotice({ kind: "ok", text: `${meta.name} export parsed on your device. Telemetry confirmed.` });
+                    })}
+                  />
+                )}
+                <button type="button" onClick={() => setOpen(open === p ? null : p)} aria-expanded={open === p} className={secondary}>
+                  Enter manually
+                </button>
+                <button type="button" disabled={busy === `demo-${p}`} onClick={() => run(`demo-${p}`, async () => { const r = await api(`/api/connect/${p}/demo`, { method: "POST" }); update(p, r.data, "demo"); })} className={tertiary}>
+                  Use demo values
                 </button>
                 {c && (
-                  <button type="button" onClick={() => run(`del-${p}`, async () => { await api(`/api/connect/${p}`, { method: "DELETE" }); setConns((x) => { const n = { ...x }; delete n[p]; return n; }); })} className="min-h-11 rounded-full px-3 text-sm text-bone/50 hover:text-coral">
+                  <button type="button" onClick={() => run(`del-${p}`, async () => { await api(`/api/connect/${p}`, { method: "DELETE" }); setConns((x) => { const n = { ...x }; delete n[p]; return n; }); })} className={`${tertiary} hover:text-coral`}>
                     Disconnect
                   </button>
                 )}
               </div>
+
+              {isOAuth && !ready && (
+                <p className="mt-3 text-xs leading-relaxed text-bone/45">
+                  Live sync isn&apos;t switched on for this site yet{meta.accept ? ", so the export is the most accurate option" : ""}.
+                </p>
+              )}
+
+              {p === "github" && ghOpen && (
+                <GithubPublicForm
+                  busy={busy === "gh-public"}
+                  initial={(c?.data as { login?: string } | undefined)?.login ?? ""}
+                  onCancel={() => setGhOpen(false)}
+                  onSubmit={(login) => run("gh-public", async () => {
+                    const r = await api("/api/connect/github/public", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ login }) });
+                    update("github", r.data, "public");
+                    setGhOpen(false);
+                    setNotice({ kind: "ok", text: `Pulled public stats for @${r.data.login}. Verify with Proofable to make it official.` });
+                  })}
+                />
+              )}
+
+              {EXPORT_GUIDES[p] && <ExportHelp guides={EXPORT_GUIDES[p]!} />}
 
               {open === p && (
                 <ManualDrawer
@@ -249,15 +318,75 @@ function Summary({ platform, data }: { platform: PlatformId; data: AnyPlatformDa
   );
 }
 
-function UploadButton({ platform, accept, busy, onFile }: { platform: PlatformId; accept: string; busy: boolean; onFile: (f: File) => void }) {
-  const ref = useRef<HTMLInputElement>(null);
+function UploadButton({ platform, accept, multiple, busy, emphasis, onFiles }: { platform: PlatformId; accept: string; multiple: boolean; busy: boolean; emphasis: boolean; onFiles: (f: File[]) => void }) {
+  const input = useRef<HTMLInputElement>(null);
   return (
     <>
-      <input ref={ref} type="file" accept={accept} className="sr-only" id={`file-${platform}`} onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ""; }} />
-      <label htmlFor={`file-${platform}`} className="inline-flex min-h-11 cursor-pointer items-center rounded-full bg-bone px-4 text-sm font-semibold text-void">
-        {busy ? "Parsing…" : "Upload export"}
-      </label>
+      {/* display:none so the browser's "No file chosen" label never shows or gets read out */}
+      <input
+        ref={input}
+        type="file"
+        accept={accept}
+        multiple={multiple}
+        hidden
+        tabIndex={-1}
+        aria-hidden
+        id={`file-${platform}`}
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? []);
+          if (files.length) onFiles(files);
+          e.target.value = "";
+        }}
+      />
+      <button type="button" disabled={busy} onClick={() => input.current?.click()} className={emphasis ? primary : secondary}>
+        {busy ? "Parsing on your device…" : multiple ? "Upload export files" : "Upload export"}
+      </button>
     </>
+  );
+}
+
+function ExportHelp({ guides }: { guides: ExportGuide[] }) {
+  return (
+    <details className="group mt-4 rounded-2xl border border-bone/10 bg-void/60 open:bg-void">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 font-mono text-[11px] uppercase tracking-[0.18em] text-bone/60 hover:text-bone">
+        How to get your export
+        <span aria-hidden className="transition-transform group-open:rotate-45">+</span>
+      </summary>
+      <div className="flex flex-col gap-5 px-4 pb-5">
+        {guides.map((g) => (
+          <div key={g.title}>
+            <p className="text-sm font-semibold text-bone">{g.title}</p>
+            <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.15em] text-bone/45">File: {g.file} · {g.wait}</p>
+            <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-bone/70 marker:text-bone/35">
+              {g.steps.map((st) => <li key={st}>{st}</li>)}
+            </ol>
+            {g.note && <p className="mt-3 text-xs leading-relaxed text-bone/50">{g.note}</p>}
+            <a href={g.link.href} target="_blank" rel="noopener noreferrer" className="mt-3 inline-block text-xs text-acid underline-offset-4 hover:underline">{g.link.label} ↗</a>
+          </div>
+        ))}
+        <p className="text-xs text-bone/40">Files are read in your browser. Only the summary numbers are sent to WRAPPED².</p>
+      </div>
+    </details>
+  );
+}
+
+function GithubPublicForm({ initial, busy, onSubmit, onCancel }: { initial: string; busy: boolean; onSubmit: (login: string) => void; onCancel: () => void }) {
+  const [login, setLogin] = useState(initial);
+  return (
+    <form className="mt-4 rounded-2xl border border-bone/12 bg-void p-4" onSubmit={(e) => { e.preventDefault(); onSubmit(login); }}>
+      <label className="flex flex-col gap-2">
+        <span className="text-xs text-bone/55">GitHub username</span>
+        <span className="flex items-center rounded-xl border border-bone/15 bg-void-2 pl-3 focus-within:border-acid">
+          <span className="text-sm text-bone/40">github.com/</span>
+          <input value={login} onChange={(e) => setLogin(e.target.value)} required maxLength={100} autoComplete="off" autoCapitalize="none" spellCheck={false} className="min-h-11 min-w-0 flex-1 bg-transparent px-1 text-sm text-bone focus:outline-none" placeholder="octocat" />
+        </span>
+      </label>
+      <p className="mt-2 text-xs leading-relaxed text-bone/45">Reads only public data: the contribution calendar, public repos and public pull requests. Private work shows only if you enabled it on your GitHub profile.</p>
+      <div className="mt-4 flex gap-2">
+        <button type="submit" disabled={busy} className="min-h-11 rounded-full bg-acid px-5 text-sm font-semibold text-void disabled:opacity-50">{busy ? "Reading GitHub…" : "Pull public stats"}</button>
+        <button type="button" onClick={onCancel} className="min-h-11 rounded-full border border-bone/20 px-5 text-sm">Cancel</button>
+      </div>
+    </form>
   );
 }
 

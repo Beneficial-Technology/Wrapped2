@@ -34,7 +34,13 @@ export function parseCsv(text: string): Record<string, string>[] {
   }
   const [header, ...body] = rows.filter((r) => r.some((v) => v.trim() !== ""));
   if (!header) return [];
-  const keys = header.map((h) => h.trim());
+  const seen = new Map<string, number>();
+  const keys = header.map((h) => {
+    const k = h.trim();
+    const n = (seen.get(k) ?? 0) + 1;
+    seen.set(k, n);
+    return n === 1 ? k : `${k}__${n}`;
+  });
   return body.map((r) => Object.fromEntries(keys.map((k, i) => [k, (r[i] ?? "").trim()])));
 }
 
@@ -138,13 +144,20 @@ const get = (o: unknown, ...keys: string[]): unknown =>
  * Handles both the on-device export ({ semanticSegments: [...] }) and legacy Takeout monthly files
  * ({ timelineObjects: [...] }). Cities come from addresses when present, otherwise ~25 km grid cells.
  */
-export function parseMapsTimeline(text: string): PlatformDataMap["maps"] {
-  let json: unknown;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    throw new ParseError("That file is not valid JSON.");
+export function parseMapsTimeline(input: string | string[]): PlatformDataMap["maps"] {
+  const texts = Array.isArray(input) ? input : [input];
+  const merged: { semanticSegments: Obj[]; timelineObjects: Obj[] } = { semanticSegments: [], timelineObjects: [] };
+  for (const text of texts) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new ParseError("One of those files is not valid JSON.");
+    }
+    merged.semanticSegments.push(...(((get(parsed, "semanticSegments") as Obj[] | undefined) ?? [])));
+    merged.timelineObjects.push(...(((get(parsed, "timelineObjects") as Obj[] | undefined) ?? [])));
   }
+  const json: unknown = merged;
   const places = new Map<string, number>();
   const cities = new Set<string>();
   const countries = new Set<string>();
@@ -210,7 +223,104 @@ export function parseMapsTimeline(text: string): PlatformDataMap["maps"] {
     cities: cities.size,
     countries: countries.size || Math.max(1, Math.round(cities.size / 6)),
     distanceKm: Math.round(distanceKm),
-    topPlace: topPlace.length > 40 ? "Your most-visited place" : topPlace,
+    // On-device exports carry Google place IDs (e.g. "ChIJN1t_…"), not names.
+    topPlace: topPlace.length > 40 || /^[A-Za-z0-9_-]{16,}$/.test(topPlace) ? "Your most-visited place" : topPlace,
     travelHours: Math.round(travelMs / 3_600_000),
   };
+}
+
+/* ------------------------------- Spotify export ------------------------------- */
+
+interface Play { ts: string; artist: string; track: string; ms: number }
+
+/**
+ * Spotify "Download your data". Accepts any mix of:
+ *  - Account data: StreamingHistory_music_*.json  [{ endTime, artistName, trackName, msPlayed }]
+ *  - Extended history: Streaming_History_Audio_*.json  [{ ts, master_metadata_album_artist_name, master_metadata_track_name, ms_played }]
+ * Genre is not in either export, so it stays editable.
+ */
+export function parseSpotifyHistory(input: string | string[]): PlatformDataMap["spotify"] {
+  const texts = Array.isArray(input) ? input : [input];
+  const plays: Play[] = [];
+  for (const text of texts) {
+    let rows: unknown;
+    try {
+      rows = JSON.parse(text);
+    } catch {
+      throw new ParseError("One of those files is not valid JSON.");
+    }
+    if (!Array.isArray(rows)) continue;
+    for (const r of rows as Obj[]) {
+      const ts = String(r.ts ?? r.endTime ?? "");
+      const artist = String(r.master_metadata_album_artist_name ?? r.artistName ?? "");
+      const track = String(r.master_metadata_track_name ?? r.trackName ?? "");
+      const ms = Number(r.ms_played ?? r.msPlayed ?? 0);
+      if (ts && artist && track && ms > 0) plays.push({ ts, artist, track, ms });
+    }
+  }
+  if (!plays.length) throw new ParseError("No plays found. Upload StreamingHistory_music_*.json or Streaming_History_Audio_*.json files.");
+  const year = plays.filter((p) => inYear(p.ts));
+  if (!year.length) throw new ParseError(`Those files have no plays from ${WRAP_YEAR}.`);
+  const byArtist = new Map<string, number>();
+  const byTrack = new Map<string, number>();
+  for (const p of year) {
+    byArtist.set(p.artist, (byArtist.get(p.artist) ?? 0) + p.ms);
+    const key = `${p.track}\u0000${p.artist}`;
+    byTrack.set(key, (byTrack.get(key) ?? 0) + p.ms);
+  }
+  const artists = [...byArtist.entries()].sort((a, b) => b[1] - a[1]).map(([a]) => a);
+  const tracks = [...byTrack.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k.split("\u0000")[0]);
+  return {
+    minutes: Math.round(year.reduce((s, p) => s + p.ms, 0) / 60_000),
+    topArtist: artists[0],
+    topTrack: tracks[0],
+    topGenre: "Unlisted (edit me)",
+    artists: artists.slice(0, 5),
+    tracks: tracks.slice(0, 5),
+    estimated: false,
+  };
+}
+
+/* -------------------------------- Strava export -------------------------------- */
+
+/**
+ * Strava bulk export activities.csv. The file repeats some headers: the first "Distance" is in the
+ * athlete's display unit (km or mi), the second is metres; "Elevation Gain" is metres.
+ */
+export function parseStravaActivities(text: string): PlatformDataMap["strava"] {
+  const rows = parseCsv(text);
+  if (!rows.length || !("Activity Date" in rows[0])) throw new ParseError("Expected Strava's activities.csv (it has an Activity Date column).");
+  const year = rows.filter((r) => new RegExp(`\\b${WRAP_YEAR}\\b`).test(r["Activity Date"]));
+  if (!year.length) throw new ParseError(`No activities dated ${WRAP_YEAR}.`);
+  const metres = (r: Record<string, string>) => ("Distance__2" in r && num(r["Distance__2"]) > 0 ? num(r["Distance__2"]) : num(r["Distance"]) * 1000);
+  const seconds = (r: Record<string, string>) => num(r["Moving Time"]) || num(r["Elapsed Time__2"]) || num(r["Elapsed Time"]);
+  const sports = new Map<string, number>();
+  for (const r of year) sports.set(r["Activity Type"] || "Workout", (sports.get(r["Activity Type"] || "Workout") ?? 0) + seconds(r));
+  return {
+    activities: year.length,
+    distanceKm: Math.round(year.reduce((s, r) => s + metres(r), 0) / 100) / 10,
+    hours: Math.round(year.reduce((s, r) => s + seconds(r), 0) / 3600),
+    elevationM: Math.round(year.reduce((s, r) => s + num(r["Elevation Gain"]), 0)),
+    longestKm: Math.round(Math.max(0, ...year.map(metres)) / 100) / 10,
+    topSport: [...sports.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "Workout",
+  };
+}
+
+/** Client-side entry point: parse the chosen files for a platform. Raw files never leave the browser. */
+export async function parseExport(platform: string, files: File[]) {
+  const texts = await Promise.all(files.map((f) => f.text()));
+  switch (platform) {
+    case "spotify":
+      return parseSpotifyHistory(texts);
+    case "strava":
+      return parseStravaActivities(texts[0]);
+    case "maps":
+      return parseMapsTimeline(texts);
+    case "letterboxd":
+      return parseLetterboxd(texts[0]);
+    case "reading":
+      return parseReading(texts[0]);
+    default:
+      throw new ParseError("This platform does not take uploads.");
+  }
 }

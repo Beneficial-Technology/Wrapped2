@@ -76,7 +76,7 @@ export async function GET(req: NextRequest) {
     hours: snap ? snap.hoursByPlatform[p] : null,
   }));
   const proofLine = snap?.proof.verified
-    ? `PROOFABLE VERIFIED · ${snap.proof.qHash?.slice(0, 10)}…`
+    ? snap.proof.qHash ? `PROOFABLE VERIFIED · ${snap.proof.qHash.slice(0, 10)}…` : "PROOFABLE VERIFIED"
     : snap?.isDemo
       ? "DEMO DATA · AUTHENTICITY NOT INCLUDED"
       : "TELEMETRY CONFIRMED";
