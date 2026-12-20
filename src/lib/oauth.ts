@@ -95,10 +95,21 @@ async function fetchSpotify(token: string): Promise<PlatformDataMap["spotify"]> 
   const h = { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" as const };
   type Artist = { name: string; genres?: string[] };
   type Track = { name: string; duration_ms: number };
+  // Spotify's API returns intermittent 5xx (recently-played especially), so retry those once.
+  const get = async (url: string) => {
+    const r = await fetch(url, h);
+    return r.status >= 500 ? fetch(url, h) : r;
+  };
   const [artists, tracks, recent] = await Promise.all([
-    fetch("https://api.spotify.com/v1/me/top/artists?time_range=medium_term&limit=10", h).then((r) => json<{ items: Artist[] }>(r, "Spotify artists")),
-    fetch("https://api.spotify.com/v1/me/top/tracks?time_range=medium_term&limit=10", h).then((r) => json<{ items: Track[] }>(r, "Spotify tracks")),
-    fetch("https://api.spotify.com/v1/me/player/recently-played?limit=50", h).then((r) => json<{ items: { played_at: string; track: Track }[] }>(r, "Spotify recent")),
+    get("https://api.spotify.com/v1/me/top/artists?time_range=medium_term&limit=10").then((r) => json<{ items: Artist[] }>(r, "Spotify artists")),
+    get("https://api.spotify.com/v1/me/top/tracks?time_range=medium_term&limit=10").then((r) => json<{ items: Track[] }>(r, "Spotify tracks")),
+    // Only feeds the minutes estimate, which is editable. Don't fail the whole pull over it.
+    get("https://api.spotify.com/v1/me/player/recently-played?limit=50")
+      .then((r) => json<{ items: { played_at: string; track: Track }[] }>(r, "Spotify recent"))
+      .catch((e) => {
+        console.warn("[oauth:spotify] recently-played unavailable", e instanceof Error ? e.message : e);
+        return { items: [] as { played_at: string; track: Track }[] };
+      }),
   ]);
   const genres = new Map<string, number>();
   artists.items.forEach((a, i) => a.genres?.forEach((g) => genres.set(g, (genres.get(g) ?? 0) + (10 - i))));
