@@ -134,7 +134,7 @@ export async function GET(req: NextRequest) {
 
         <div style={{ display: "flex", flexDirection: "column", gap: 8, borderTop: "1px solid rgba(245,245,240,0.14)", paddingTop: 20, fontFamily: "Plex", fontSize: L.footer, letterSpacing: 2, color: "rgba(245,245,240,0.6)" }}>
           <span style={{ color: snap?.proof.verified ? "#00F0FF" : "rgba(245,245,240,0.6)" }}>{proofLine}</span>
-          <span>{`${BRAND.domain.toUpperCase()} · ${BRAND.byline}`}</span>
+          <span>{`MAKE YOURS AT ${BRAND.domain.toUpperCase()} · ${BRAND.byline}`}</span>
         </div>
       </div>
     ),

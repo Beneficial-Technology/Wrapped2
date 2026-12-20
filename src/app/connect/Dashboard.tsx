@@ -7,7 +7,8 @@ import { COPY } from "@/lib/copy";
 import { DEMO_DATA } from "@/lib/demo";
 import { EXPORT_GUIDES, type ExportGuide } from "@/lib/exports";
 import { parseExport } from "@/lib/parsers";
-import { PLATFORM_META, PLATFORMS, type AnyPlatformData, type ConnectionSummary, type PlatformId } from "@/lib/types";
+import { ShareModal } from "@/components/story/ShareModal";
+import { PLATFORM_META, PLATFORMS, type AnyPlatformData, type ConnectionSummary, type PlatformId, type WrapSnapshot } from "@/lib/types";
 
 type Field = { key: string; label: string; type: "number" | "text"; step?: string };
 const FIELDS: Record<PlatformId, Field[]> = {
@@ -81,7 +82,8 @@ interface Props {
   verified: boolean;
   qHash: string | null;
   initial: ConnectionSummary[];
-  latestSlug: string | null;
+  latestWrap: { snapshot: WrapSnapshot; createdAt: string } | null;
+  publicBase: string;
   oauthReady: Record<"spotify" | "github" | "strava", boolean>;
   flash: { connected: string | null; error: string | null; platform: string | null; verified: boolean; owner: boolean; detail: string | null };
   storeKind: string;
@@ -101,6 +103,8 @@ export function Dashboard(props: Props) {
   const [open, setOpen] = useState<PlatformId | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [ghOpen, setGhOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const wrap = props.latestWrap;
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(() => {
     const f = props.flash;
     if (f.verified) return { kind: "ok", text: "Proofable verified. You are, officially, you." };
@@ -145,16 +149,57 @@ export function Dashboard(props: Props) {
         </div>
         <div className="flex flex-col items-start gap-2 md:items-end">
           <p className="tnum font-mono text-xs uppercase tracking-[0.2em] text-bone/60">{String(count).padStart(2, "0")}/06 platforms synced</p>
-          <div className="flex flex-wrap gap-3">
-            {props.latestSlug && (
-              <Link href="/wrap" className="min-h-12 rounded-full border border-bone/20 px-5 py-3 text-sm hover:border-bone/60">View last wrap</Link>
-            )}
+          {!wrap && (
             <button type="button" disabled={!count || busy === "generate"} onClick={generate} className="min-h-12 rounded-full bg-acid px-6 text-sm font-semibold text-void disabled:opacity-40">
               {busy === "generate" ? "Compiling surveillance…" : "Generate my Meta-Wrapped →"}
             </button>
-          </div>
+          )}
         </div>
       </div>
+
+      {wrap && (
+        <section aria-labelledby="your-wrap" className="mt-10 grid grid-cols-1 gap-6 rounded-[28px] border border-acid/30 bg-void-2 p-5 sm:p-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-center">
+          <Link href="/wrap" className="block overflow-hidden rounded-2xl border border-bone/10 bg-void" aria-label="Open your wrap">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={`/api/og?slug=${encodeURIComponent(wrap.snapshot.slug)}&ratio=wide`}
+              alt={`${wrap.snapshot.displayName}'s WRAPPED² ${wrap.snapshot.year} poster`}
+              width={1600}
+              height={900}
+              className="aspect-video h-auto w-full object-cover"
+            />
+          </Link>
+          <div className="flex flex-col gap-4">
+            <p className="font-mono text-[11px] uppercase tracking-[0.3em] text-acid">{"// Your year, compiled"}</p>
+            <h2 id="your-wrap" className="font-display text-2xl leading-tight sm:text-3xl">Your Wrap</h2>
+            <p className="text-bone/70">
+              {wrap.snapshot.displayName} is <strong className="text-bone">{wrap.snapshot.persona.name}</strong>.
+            </p>
+            <p className="tnum font-mono text-xs uppercase tracking-[0.2em] text-bone/55">
+              Generated{" "}
+              <time dateTime={wrap.createdAt}>
+                {new Date(wrap.createdAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}
+              </time>
+            </p>
+            <div className="mt-2 flex flex-col gap-3 sm:flex-row">
+              <button type="button" onClick={() => setShareOpen(true)} className="min-h-12 flex-1 rounded-full bg-acid px-6 text-sm font-semibold text-void">
+                Share this wrap
+              </button>
+              <Link href="/wrap" className="inline-flex min-h-12 items-center justify-center rounded-full border border-bone/25 px-6 text-sm hover:border-bone/60">
+                View wrap
+              </Link>
+            </div>
+            <p className="text-xs leading-relaxed text-bone/45">
+              This is your year in review. Connected something new?{" "}
+              <button type="button" disabled={busy === "generate"} onClick={generate} className="underline underline-offset-2 hover:text-bone disabled:opacity-50">
+                {busy === "generate" ? "Rebuilding…" : "Rebuild it"}
+              </button>
+              .
+            </p>
+          </div>
+        </section>
+      )}
+      {wrap && shareOpen && <ShareModal snapshot={wrap.snapshot} publicBase={props.publicBase} onClose={() => setShareOpen(false)} />}
 
       {notice && (
         <p role={notice.kind === "err" ? "alert" : "status"} className={`mt-8 rounded-2xl border px-5 py-4 text-sm ${notice.kind === "err" ? "border-coral/40 bg-coral/10 text-coral" : "border-acid/40 bg-acid/10 text-bone"}`}>

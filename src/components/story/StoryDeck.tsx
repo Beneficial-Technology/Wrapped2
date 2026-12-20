@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BRAND } from "@/lib/copy";
 import { clamp, easeOutCubic, prefersReducedMotion, subscribe } from "@/lib/scroll";
@@ -130,9 +131,12 @@ export interface StoryDeckProps {
   onClose?: () => void;
   /** Full-viewport overlay (default) or inline. */
   inline?: boolean;
+  /** "viewer" is someone looking at another person's shared wrap: lead with making their own. */
+  audience?: "owner" | "viewer";
 }
 
-export function StoryDeck({ snapshot: s, publicBase, onClose, inline = false }: StoryDeckProps) {
+export function StoryDeck({ snapshot: s, publicBase, onClose, inline = false, audience = "owner" }: StoryDeckProps) {
+  const viewer = audience === "viewer";
   const p = s.platforms;
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -309,8 +313,13 @@ export function StoryDeck({ snapshot: s, publicBase, onClose, inline = false }: 
             <h2 className="font-display text-xl leading-snug">Thank you for tolerating another 2026 recap.</h2>
             <p className="text-base text-bone/70">Now go make your own. Every app is going to make one anyway.</p>
             <div className="flex flex-wrap gap-3">
-              <button type="button" onClick={(e) => { e.stopPropagation(); setShareOpen(true); }} className="min-h-12 flex-1 rounded-full bg-acid px-5 text-sm font-semibold text-void">
-                Share this marketing asset
+              {viewer && (
+                <Link href="/" onClick={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()} className="inline-flex min-h-12 w-full items-center justify-center rounded-full bg-acid px-5 text-sm font-semibold text-void">
+                  Make your own WRAPPED² →
+                </Link>
+              )}
+              <button type="button" onClick={(e) => { e.stopPropagation(); setShareOpen(true); }} className={viewer ? "min-h-12 flex-1 rounded-full border border-bone/25 px-5 text-sm" : "min-h-12 flex-1 rounded-full bg-acid px-5 text-sm font-semibold text-void"}>
+                {viewer ? "Share this wrap" : "Share this marketing asset"}
               </button>
               <button type="button" onClick={(e) => { e.stopPropagation(); go(0); }} className="min-h-12 rounded-full border border-bone/25 px-5 text-sm">
                 Replay
@@ -320,7 +329,7 @@ export function StoryDeck({ snapshot: s, publicBase, onClose, inline = false }: 
         </div>
       ),
     ];
-  }, [s, p, peakMonth, go]);
+  }, [s, p, peakMonth, go, viewer]);
 
 
   // Progress bars: arithmetic on the global loop, writing widths directly.
@@ -432,6 +441,17 @@ export function StoryDeck({ snapshot: s, publicBase, onClose, inline = false }: 
           {slides[index](true)}
         </div>
 
+        {viewer && (
+          <Link
+            href="/"
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            className="relative z-10 mx-5 mb-3 flex min-h-11 items-center justify-between rounded-full border border-acid/40 bg-acid/10 px-4 text-sm text-bone hover:bg-acid/20"
+          >
+            <span>Get your own Meta-Wrapped</span>
+            <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-acid">{BRAND.domain} →</span>
+          </Link>
+        )}
         <div className="relative z-10 flex items-center justify-between px-5 pb-4 font-mono text-[10px] uppercase tracking-[0.2em] text-bone/40">
           <span className="tnum">{String(index + 1).padStart(2, "0")} / {String(slides.length).padStart(2, "0")}</span>
           <span className="hidden sm:inline">← → to navigate · space to pause</span>

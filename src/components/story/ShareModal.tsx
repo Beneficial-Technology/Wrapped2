@@ -24,6 +24,10 @@ export function ShareModal({ snapshot, publicBase, onClose }: { snapshot: WrapSn
   const link = shareUrl(snapshot.slug, publicBase);
   const imgSrc = `/api/og?slug=${encodeURIComponent(snapshot.slug)}&ratio=${ratio}`;
   const fullText = `${caption}\n${link}`;
+  // X auto-links bare domains and may build the preview card from any of them, so keep the wrap URL the only link.
+  const xText = caption
+    .replace(/\s*(?:at|on)\s+(?:https?:\/\/)?(?:www\.)?wrapped2\.quest\b\/?/gi, " at the link below")
+    .replace(/\bBeneficial\.Technology\b/g, "Beneficial Technology");
   const current = RATIOS.find((r) => r.id === ratio)!;
 
   useEffect(() => {
@@ -147,7 +151,7 @@ export function ShareModal({ snapshot, publicBase, onClose }: { snapshot: WrapSn
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={download} className="min-h-11 rounded-full bg-acid px-4 text-sm font-semibold text-void">Download PNG</button>
-              <a className={`${btn} inline-flex items-center justify-center`} target="_blank" rel="noopener noreferrer" href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(caption)}&url=${encodeURIComponent(link)}`}>Post to X</a>
+              <a className={`${btn} inline-flex items-center justify-center`} target="_blank" rel="noopener noreferrer" href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(xText)}&url=${encodeURIComponent(link)}`}>Post to X</a>
               <a className={`${btn} inline-flex items-center justify-center`} target="_blank" rel="noopener noreferrer" href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(link)}`}>Share on LinkedIn</a>
               <button type="button" className={btn} onClick={async () => { await copy(fullText, "Caption copied. Paste it with the PNG in IG, Threads or TikTok."); }}>Copy for IG / Threads / TikTok</button>
               {canWebShare && <button type="button" onClick={webShare} className={`${btn} col-span-2`}>Share via device…</button>}

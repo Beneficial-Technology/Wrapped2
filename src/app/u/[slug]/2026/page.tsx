@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { StoryPage } from "@/components/story/StoryPage";
 import { BRAND } from "@/lib/copy";
+import { getSessionUser } from "@/lib/session";
 import { getSnapshot, publicBase } from "@/lib/snapshots";
+import { store } from "@/lib/store";
 
 type Params = Promise<{ slug: string }>;
 
@@ -37,5 +39,8 @@ export default async function SharePage({ params }: { params: Params }) {
   const { slug } = await params;
   const s = await getSnapshot(slug);
   if (!s) notFound();
-  return <StoryPage snapshot={s} publicBase={publicBase()} closeHref="/" />;
+  // Anyone but the wrap's owner is a prospective user: lead with "make your own".
+  const [user, wrap] = await Promise.all([getSessionUser(), store.getWrap(slug)]);
+  const isOwner = !!user && !!wrap && wrap.userId === user.id;
+  return <StoryPage snapshot={s} publicBase={publicBase()} closeHref={isOwner ? "/connect" : "/"} audience={isOwner ? "owner" : "viewer"} />;
 }

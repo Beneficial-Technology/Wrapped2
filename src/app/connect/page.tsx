@@ -5,6 +5,7 @@ import { TopBar } from "@/components/TopBar";
 import { COPY } from "@/lib/copy";
 import { oauthCreds } from "@/lib/env";
 import { displayNameFor, getSessionUser } from "@/lib/session";
+import { publicBase } from "@/lib/snapshots";
 import { store, storeKind } from "@/lib/store";
 import type { ConnectionSummary } from "@/lib/types";
 import { Dashboard } from "./Dashboard";
@@ -54,7 +55,8 @@ export default async function ConnectPage({ searchParams }: { searchParams: SP }
           verified={!!user.verifiedAt}
           qHash={user.proofQHash}
           initial={summaries}
-          latestSlug={latest?.slug ?? null}
+          latestWrap={latest ? { snapshot: latest.data, createdAt: latest.createdAt } : null}
+          publicBase={publicBase()}
           oauthReady={{ spotify: !!oauthCreds("spotify"), github: !!oauthCreds("github"), strava: !!oauthCreds("strava") }}
           flash={{ connected: one("connected") ?? null, error: one("error") ?? null, platform: one("platform") ?? null, verified: one("verified") === "1", owner: one("owner") === "1", detail: one("detail")?.slice(0, 200) ?? null }}
           storeKind={storeKind}
